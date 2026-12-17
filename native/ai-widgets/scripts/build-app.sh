@@ -15,7 +15,6 @@ APPEX="$APP/Contents/PlugIns/AI Widgets.appex"
 
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/scripts" "$APPEX/Contents/MacOS"
 install -m 755 "$BIN_DIR/CopilotWidgetHost" "$APP/Contents/MacOS/CopilotWidgetHost"
-install -m 644 "$ROOT/Resources/AIWidgets.icns" "$APP/Contents/Resources/AIWidgets.icns"
 install -m 755 "$PROJECT_ROOT/scripts/copilot-data.sh" "$APP/Contents/Resources/scripts/copilot-data.sh"
 install -m 755 "$PROJECT_ROOT/scripts/claude-status.sh" "$APP/Contents/Resources/scripts/claude-status.sh"
 install -m 755 "$PROJECT_ROOT/scripts/status.js" "$APP/Contents/Resources/scripts/status.js"
@@ -27,6 +26,10 @@ test -x "$PROJECT_ROOT/node_modules/.bin/ccusage" || { echo "Missing locked ccus
 ditto --norsrc "$PROJECT_ROOT/node_modules" "$APP/Contents/Resources/node_modules"
 cp "$ROOT/Resources/Host-Info.plist" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
+xcrun actool --compile "$APP/Contents/Resources" --platform macosx \
+    --minimum-deployment-target 15.0 --app-icon AppIcon \
+    --output-partial-info-plist "$STAGE/AppIcon-Info.plist" "$ROOT/Resources/Assets.xcassets"
+/usr/libexec/PlistBuddy -c "Merge $STAGE/AppIcon-Info.plist" "$APP/Contents/Info.plist"
 
 COPILOT_WIDGET_OUTPUT="$APPEX" COPILOT_WIDGET_BUILD_NUMBER="$BUILD_NUMBER" \
     bash "$ROOT/scripts/build-widget-extension.sh"
