@@ -2,16 +2,24 @@ import AppIntents
 import Foundation
 
 public enum AIProvider: String, Codable, CaseIterable, AppEnum, Sendable {
-    case copilot, claude, codex
+    case copilot, claude, codex, agy
 
     public static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "AI provider")
     public static let caseDisplayRepresentations: [AIProvider: DisplayRepresentation] = [
         .copilot: "Copilot",
         .claude: "Claude",
-        .codex: "Codex"
+        .codex: "Codex",
+        .agy: "Antigravity"
     ]
 
-    public var displayName: String { rawValue.capitalized }
+    public var displayName: String { self == .agy ? "Antigravity" : rawValue.capitalized }
+
+    /// Accepts the stored raw value ("agy") or the picker's display name ("Antigravity").
+    public init?(selection: String) {
+        let key = selection.lowercased()
+        guard let match = Self.allCases.first(where: { $0.rawValue == key || $0.displayName.lowercased() == key }) else { return nil }
+        self = match
+    }
 }
 
 public enum WidgetProviderSelection: Equatable, Sendable {
@@ -23,7 +31,7 @@ public enum WidgetProviderSelection: Equatable, Sendable {
     }
 
     public init(rawValue: String?) {
-        self.init(provider: rawValue.flatMap { AIProvider(rawValue: $0.lowercased()) })
+        self.init(provider: rawValue.flatMap { AIProvider(selection: $0) })
     }
 }
 
@@ -41,11 +49,40 @@ public struct ProviderQuota: Codable, Equatable, Sendable {
     public let label: String
     public let usedPercent: Double
     public let detail: String?
+    /// Optional section header (e.g. a model group); quotas sharing a group render together.
+    public let group: String?
 
-    public init(label: String, usedPercent: Double, detail: String? = nil) {
+    public init(label: String, usedPercent: Double, detail: String? = nil, group: String? = nil) {
         self.label = label
         self.usedPercent = usedPercent
         self.detail = detail
+        self.group = group
+    }
+}
+
+/// Small/medium Antigravity widgets show one page at a time; tapping cycles them.
+public enum AgyWidgetPage: String, CaseIterable, Sendable {
+    case usage, gemini, claudeGPT
+
+    public static func fromStoredValue(_ rawValue: String?) -> Self {
+        rawValue.flatMap(Self.init(rawValue:)) ?? .usage
+    }
+
+    public var next: Self {
+        switch self {
+        case .usage: .gemini
+        case .gemini: .claudeGPT
+        case .claudeGPT: .usage
+        }
+    }
+
+    /// Matches `ProviderQuota.group` for the quota pages; nil for the usage page.
+    public var group: String? {
+        switch self {
+        case .usage: nil
+        case .gemini: "Gemini"
+        case .claudeGPT: "Claude / GPT"
+        }
     }
 }
 
@@ -226,7 +263,71 @@ public enum ProviderPayload {
             return try decodeClaude(data, observedAt: observedAt)
         case .codex:
             return try decodeCodex(data, observedAt: observedAt)
+        case .agy:
+            return try decodeAgy(data, observedAt: observedAt)
         }
+    }
+
+    // agy-data.sh reports *remaining* quota per model group; the widget shows used.
+    private static func decodeAgy(_ data: Data, observedAt: Date) throws -> AIProviderSnapshot {
+        let payload = try JSONDecoder().decode(AgyPayload.self, from: data)
+        let model = payload.model ?? "agy"
+        let buckets = payload.bins.map {
+            UsageBucket(bucket: Date(timeIntervalSince1970: TimeInterval($0.t) / 1000), model: model, tokens: $0.count)
+        }
+        let windows: [(group: String, label: String, remaining: Double?, resetTs: Int64?)] = [
+            ("Gemini", "7D", payload.geminiPct, payload.geminiResetTs),
+            ("Gemini", "5H", payload.geminiFivePct, payload.geminiFiveResetTs),
+            ("Claude / GPT", "7D", payload.claudeGptPct, payload.claudeGptResetTs),
+            ("Claude / GPT", "5H", payload.claudeGptFivePct, payload.claudeGptFiveResetTs)
+        ]
+        let quotas: [ProviderQuota] = windows.compactMap { w in
+            w.remaining.map {
+                .init(label: w.label, usedPercent: min(max(100 - $0, 0), 100),
+                      detail: "\(Int($0.rounded()))% left\(agyResetSuffix(w.resetTs))", group: w.group)
+            }
+        }
+        let used = quotas.map(\.usedPercent).max() ?? 0
+        return .init(
+            provider: .agy, observedAt: observedAt, title: "ANTIGRAVITY",
+            heroText: "\(payload.prompts24h ?? 0)",
+            detailText: "prompts · Last 24h · \(model)",
+            progress: min(max(used / 100, 0), 1), buckets: buckets,
+            models: [model], priceModeSupported: false,
+            metrics: [
+                .init(label: "7D", value: "\(payload.prompts7d ?? 0) prompts"),
+                .init(label: "Chats", value: "\(payload.totalConvs ?? 0)")
+            ],
+            quotas: quotas
+        )
+    }
+
+    private static func agyResetSuffix(_ ms: Int64?) -> String {
+        guard let ms, ms > 0 else { return "" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d"
+        return " · resets \(formatter.string(from: Date(timeIntervalSince1970: TimeInterval(ms) / 1000)))"
+    }
+
+    private struct AgyPayload: Decodable {
+        let model: String?
+        let bins: [AgyBin]
+        let prompts24h: Int?
+        let prompts7d: Int?
+        let totalConvs: Int?
+        let geminiPct: Double?
+        let geminiResetTs: Int64?
+        let claudeGptPct: Double?
+        let claudeGptResetTs: Int64?
+        let geminiFivePct: Double?
+        let geminiFiveResetTs: Int64?
+        let claudeGptFivePct: Double?
+        let claudeGptFiveResetTs: Int64?
+    }
+
+    private struct AgyBin: Decodable {
+        let t: Int64
+        let count: Int
     }
 
     private static func decodeClaude(_ data: Data, observedAt: Date) throws -> AIProviderSnapshot {

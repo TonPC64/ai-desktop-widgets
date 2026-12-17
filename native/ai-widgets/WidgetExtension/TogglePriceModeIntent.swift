@@ -39,3 +39,15 @@ struct CycleCodexUsagePeriodIntent: AppIntent {
         return .result()
     }
 }
+
+struct CycleAgyPageIntent: AppIntent {
+    static let title: LocalizedStringResource = "Change Antigravity page"
+    static let key = "agy.widget.page"
+
+    func perform() async throws -> some IntentResult {
+        let current = AgyWidgetPage.fromStoredValue(UserDefaults.standard.string(forKey: Self.key))
+        UserDefaults.standard.set(current.next.rawValue, forKey: Self.key)
+        WidgetCenter.shared.reloadTimelines(ofKind: CopilotWidgetPaths.widgetKind)
+        return .result()
+    }
+}

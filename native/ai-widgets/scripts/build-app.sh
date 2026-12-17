@@ -22,6 +22,7 @@ install -m 755 "$PROJECT_ROOT/scripts/status.js" "$APP/Contents/Resources/script
 install -m 644 "$PROJECT_ROOT/scripts/claude-usage-windows.js" "$APP/Contents/Resources/scripts/claude-usage-windows.js"
 install -m 755 "$PROJECT_ROOT/scripts/codex-data.sh" "$APP/Contents/Resources/scripts/codex-data.sh"
 install -m 644 "$PROJECT_ROOT/scripts/codex-data.js" "$APP/Contents/Resources/scripts/codex-data.js"
+install -m 755 "$PROJECT_ROOT/scripts/agy-data.sh" "$APP/Contents/Resources/scripts/agy-data.sh"
 test -x "$PROJECT_ROOT/node_modules/.bin/ccusage" || { echo "Missing locked ccusage dependency; run npm install first." >&2; exit 1; }
 ditto --norsrc "$PROJECT_ROOT/node_modules" "$APP/Contents/Resources/node_modules"
 cp "$ROOT/Resources/Host-Info.plist" "$APP/Contents/Info.plist"

@@ -88,9 +88,13 @@ total_steps = sum(c.get("summary", {}).get("NumSteps", 0) for c in meta_convs.va
 
 # --- parse quota TSV from agy /quota output ---
 # Format: "Group Name\tWeekly Limit Remaining\tPERCENT%\tISO_RESET_TIME"
+# Each group has a weekly and a five-hour line; keep both (weekly keeps the
+# original keys, so existing consumers are unchanged).
 quota = {
     "gemini":     {"pct": None, "resetTs": 0},
     "claude_gpt": {"pct": None, "resetTs": 0},
+    "gemini_5h":     {"pct": None, "resetTs": 0},
+    "claude_gpt_5h": {"pct": None, "resetTs": 0},
 }
 try:
     from datetime import datetime, timezone as tz
@@ -107,6 +111,8 @@ try:
                 key = 'claude_gpt'
             else:
                 continue
+            if 'five' in parts[1].lower():
+                key += '_5h'
             try:
                 quota[key]['pct'] = int(float(pct_str))
             except: pass
@@ -130,6 +136,10 @@ out = json.dumps({
     "geminiResetTs": quota["gemini"]["resetTs"],
     "claudeGptPct":  quota["claude_gpt"]["pct"],
     "claudeGptResetTs": quota["claude_gpt"]["resetTs"],
+    "geminiFivePct":     quota["gemini_5h"]["pct"],
+    "geminiFiveResetTs": quota["gemini_5h"]["resetTs"],
+    "claudeGptFivePct":     quota["claude_gpt_5h"]["pct"],
+    "claudeGptFiveResetTs": quota["claude_gpt_5h"]["resetTs"],
 })
 
 with open(cache_file, "w") as f:

@@ -3,7 +3,7 @@
 Desktop widgets for monitoring AI CLI usage on macOS. Includes two flavors:
 
 - **Übersicht widgets** — live overlays for Claude Code, GitHub Copilot CLI, Codex, and Antigravity CLI running on your desktop.
-- **Native WidgetKit app** (macOS 15+) — a standard macOS widget for Claude, Copilot, and Codex that lives in Notification Center or on the desktop, with no Dock icon or menu bar.
+- **Native WidgetKit app** (macOS 15+) — a standard macOS widget for Claude, Copilot, Codex, and Antigravity that lives in Notification Center or on the desktop, with no Dock icon or menu bar.
 
 <img width="1285" height="391" alt="widgets" src="https://github.com/user-attachments/assets/b8e3d15b-4537-406a-9a70-940c1bf057b7" />
 <img width="1134" height="216" alt="Screenshot 2569-08-11 at 14 28 04" src="https://github.com/user-attachments/assets/a6b465e1-1e02-4c4c-b9f4-6035c1f87a3f" />
@@ -104,7 +104,7 @@ Its dollar figure is an API-rate-equivalent estimate calculated from logged toke
 - **Empty data:** use the corresponding CLI once and verify its local data exists; the widget returns an empty state when it cannot find it.
 - **Claude/Codex says Node is unavailable:** install Node.js and make it available to desktop applications, then reinstall that widget.
 - **Codex quota is missing:** update/sign in to Codex CLI and confirm `codex app-server` is available; token activity can still work without it.
-- **Copilot budget is wrong:** set `COPILOT_MONTHLY_AIU_LIMIT` to your monthly limit. For an organization lookup, set `COPILOT_BUDGET_ORG` and authenticate `gh` with the required billing permission.
+- **Copilot budget is wrong:** the installer creates `~/.config/ai-desktop-widgets/copilot.env` with `COPILOT_MONTHLY_AIU_LIMIT=35000` ($350), used by both the Übersicht and native widgets. Edit that value for a different monthly limit, or set `COPILOT_BUDGET_ORG` and authenticate `gh` with the required billing permission for an organization lookup.
 
 ## Uninstall
 

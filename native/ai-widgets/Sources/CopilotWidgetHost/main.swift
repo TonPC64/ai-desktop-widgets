@@ -37,7 +37,8 @@ enum CopilotWidgetHost {
         return [
             .init(provider: .copilot, path: ProcessInfo.processInfo.environment["COPILOT_WIDGET_COLLECTOR"] ?? resource?.appending(path: "scripts/copilot-data.sh").path ?? "", arguments: []),
             .init(provider: .claude, path: resource?.appending(path: "scripts/claude-status.sh").path ?? "", arguments: ["graph", "native-graph"]),
-            .init(provider: .codex, path: resource?.appending(path: "scripts/codex-data.sh").path ?? "", arguments: [])
+            .init(provider: .codex, path: resource?.appending(path: "scripts/codex-data.sh").path ?? "", arguments: []),
+            .init(provider: .agy, path: resource?.appending(path: "scripts/agy-data.sh").path ?? "", arguments: [])
         ]
     }
 

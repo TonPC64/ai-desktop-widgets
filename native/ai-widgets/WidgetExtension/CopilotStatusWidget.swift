@@ -16,7 +16,7 @@ public struct CopilotStatusWidget: Widget {
             CopilotStatusWidgetView(entry: entry)
         }
         .configurationDisplayName("AI Status")
-        .description("Copilot, Claude, or Codex activity and quota.")
+        .description("Copilot, Claude, Codex, or Antigravity activity and quota.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
 
     }
@@ -38,6 +38,7 @@ struct CopilotEntry: TimelineEntry {
     let mode: PriceDisplayMode
     let claudePeriod: ClaudeUsagePeriod
     let codexPeriod: ClaudeUsagePeriod
+    let agyPage: AgyWidgetPage
 }
 
 struct CopilotTimelineProvider: AppIntentTimelineProvider {
@@ -45,7 +46,7 @@ struct CopilotTimelineProvider: AppIntentTimelineProvider {
     private let logger = Logger(subsystem: CopilotWidgetPaths.widgetBundleIdentifier, category: "timeline")
 
     func placeholder(in context: Context) -> CopilotEntry {
-        .init(date: .now, snapshot: nil, selection: .required, mode: priceMode, claudePeriod: claudePeriod, codexPeriod: codexPeriod)
+        .init(date: .now, snapshot: nil, selection: .required, mode: priceMode, claudePeriod: claudePeriod, codexPeriod: codexPeriod, agyPage: agyPage)
     }
 
     func snapshot(for configuration: ProviderConfigurationIntent, in context: Context) async -> CopilotEntry {
@@ -65,6 +66,10 @@ struct CopilotTimelineProvider: AppIntentTimelineProvider {
         ClaudeUsagePeriod.fromStoredValue(UserDefaults.standard.string(forKey: CycleClaudeUsagePeriodIntent.key))
     }
 
+    private var agyPage: AgyWidgetPage {
+        AgyWidgetPage.fromStoredValue(UserDefaults.standard.string(forKey: CycleAgyPageIntent.key))
+    }
+
     private var codexPeriod: ClaudeUsagePeriod {
         ClaudeUsagePeriod.fromStoredValue(UserDefaults.standard.string(forKey: CycleCodexUsagePeriodIntent.key))
     }
@@ -78,7 +83,7 @@ struct CopilotTimelineProvider: AppIntentTimelineProvider {
             snapshot = nil
             logger.notice("provider=missing snapshot=missing")
         }
-        return .init(date: date, snapshot: snapshot, selection: selection, mode: priceMode, claudePeriod: claudePeriod, codexPeriod: codexPeriod)
+        return .init(date: date, snapshot: snapshot, selection: selection, mode: priceMode, claudePeriod: claudePeriod, codexPeriod: codexPeriod, agyPage: agyPage)
     }
 }
 
@@ -89,7 +94,11 @@ struct CopilotStatusWidgetView: View {
     var body: some View {
         LiquidGlassView {
             if let snapshot = entry.snapshot {
-                content(snapshot: snapshot)
+                if snapshot.provider == .agy && family != .systemLarge {
+                    agyPage(snapshot)
+                } else {
+                    content(snapshot: snapshot)
+                }
             } else {
                 unavailable
             }
@@ -160,6 +169,55 @@ struct CopilotStatusWidgetView: View {
         metricRow(snapshot.metrics, compact: compact)
         if snapshot.provider == .claude {
             quotaRows(snapshot.quotas, color: accent(for: snapshot.provider), compact: compact)
+        } else if snapshot.provider == .agy && large {
+            // One section per model group, each with a weekly and a 5h bar.
+            let groups = snapshot.quotas.reduce(into: [String]()) { names, quota in
+                if let group = quota.group, !names.contains(group) { names.append(group) }
+            }
+            VStack(alignment: .leading, spacing: compact ? 3 : 5) {
+                ForEach(groups, id: \.self) { group in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(group.uppercased())
+                            .font(.system(size: compact ? 7 : 8, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.45))
+                        quotaRows(snapshot.quotas.filter { $0.group == group }, color: accent(for: snapshot.provider), compact: compact, showDetail: large)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Small/medium Antigravity: usage page, then one quota page per model group.
+    @ViewBuilder
+    private func agyPage(_ snapshot: AIProviderSnapshot) -> some View {
+        if let group = entry.agyPage.group {
+            let compact = family == .systemSmall
+            let quotas = snapshot.quotas.filter { $0.group == group }
+            let weeklyLeft = quotas.first { $0.label == "7D" }.map { "\(Int((100 - $0.usedPercent).rounded()))%" } ?? "--"
+            VStack(alignment: .leading, spacing: compact ? 6 : 8) {
+                HStack {
+                    Text(snapshot.title).font(.system(size: compact ? 9 : 10, weight: .semibold)).tracking(0.8)
+                    Spacer()
+                    Text("\(group) quota").foregroundStyle(.white.opacity(0.75))
+                }
+                .font(.system(size: compact ? 8 : 9))
+                Button(intent: CycleAgyPageIntent()) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(weeklyLeft).font(.system(size: compact ? 24 : 28, weight: .semibold))
+                        Text("left this week").font(.system(size: compact ? 8 : 10)).lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                if quotas.isEmpty {
+                    Text("No quota data").font(.system(size: 9)).foregroundStyle(.white.opacity(0.6))
+                } else {
+                    quotaRows(quotas, color: accent(for: snapshot.provider), compact: compact)
+                }
+                Spacer(minLength: 0)
+            }
+        } else {
+            content(snapshot: snapshot)
         }
     }
 
@@ -186,20 +244,28 @@ struct CopilotStatusWidgetView: View {
         }
     }
 
-    private func quotaRows(_ quotas: [ProviderQuota], color: Color, compact: Bool) -> some View {
+    private func quotaRows(_ quotas: [ProviderQuota], color: Color, compact: Bool, showDetail: Bool = true, labelWidth: CGFloat = 22) -> some View {
         VStack(spacing: compact ? 3 : 5) {
             ForEach(quotas, id: \.label) { quota in
-                HStack(spacing: 6) {
-                    Text(quota.label).font(.system(size: compact ? 8 : 9, weight: .semibold)).frame(width: 22, alignment: .leading)
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(.white.opacity(0.16))
-                            Capsule().fill(color).frame(width: geo.size.width * min(max(quota.usedPercent / 100, 0), 1))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(quota.label).font(.system(size: compact ? 8 : 9, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8).frame(width: labelWidth, alignment: .leading)
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(.white.opacity(0.16))
+                                Capsule().fill(color).frame(width: geo.size.width * min(max(quota.usedPercent / 100, 0), 1))
+                            }
                         }
+                        .frame(height: compact ? 3 : 4)
+                        Text("\(Int(quota.usedPercent.rounded()))%")
+                            .font(.system(size: compact ? 8 : 9)).foregroundStyle(.white.opacity(0.75)).frame(width: 28, alignment: .trailing)
                     }
-                    .frame(height: compact ? 3 : 4)
-                    Text("\(Int(quota.usedPercent.rounded()))%")
-                        .font(.system(size: compact ? 8 : 9)).foregroundStyle(.white.opacity(0.75)).frame(width: 28, alignment: .trailing)
+                    if showDetail, let detail = quota.detail {
+                        Text(detail)
+                            .font(.system(size: compact ? 7 : 8))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(1)
+                    }
                 }
             }
         }
@@ -210,6 +276,7 @@ struct CopilotStatusWidgetView: View {
         case .copilot: return .blue
         case .claude: return .orange
         case .codex: return .purple
+        case .agy: return .teal
         }
     }
 
@@ -222,6 +289,11 @@ struct CopilotStatusWidgetView: View {
                 .buttonStyle(.plain)
             } else if snapshot.provider == .codex {
                 Button(intent: CycleCodexUsagePeriodIntent()) {
+                    usageText(heroText: heroText, detailText: detailText, compact: compact, large: large)
+                }
+                .buttonStyle(.plain)
+            } else if snapshot.provider == .agy && !large {
+                Button(intent: CycleAgyPageIntent()) {
                     usageText(heroText: heroText, detailText: detailText, compact: compact, large: large)
                 }
                 .buttonStyle(.plain)

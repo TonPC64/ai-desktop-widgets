@@ -48,6 +48,38 @@ final class ProviderSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.claudeWindow(for: .sevenDay)?.heroText, "40%")
     }
 
+    func testAgyPagesCycleAndMapToQuotaGroups() {
+        XCTAssertEqual(AgyWidgetPage.fromStoredValue(nil), .usage)
+        XCTAssertEqual(AgyWidgetPage.usage.next.next.next, .usage)
+        XCTAssertEqual([AgyWidgetPage.usage, .gemini, .claudeGPT].map(\.group), [nil, "Gemini", "Claude / GPT"])
+    }
+
+    func testProviderSelectionAcceptsAntigravityDisplayName() {
+        XCTAssertEqual(WidgetProviderSelection(rawValue: "Antigravity"), .selected(.agy))
+        XCTAssertEqual(WidgetProviderSelection(rawValue: "agy"), .selected(.agy))
+        XCTAssertEqual(WidgetProviderSelection(rawValue: "Claude"), .selected(.claude))
+        XCTAssertEqual(WidgetProviderSelection(rawValue: "nope"), .required)
+    }
+
+    func testDecodesAgyPayloadAsUsedQuota() throws {
+        let snapshot = try ProviderPayload.decode(
+            provider: .agy,
+            data: Data(#"{"model":"Gemini 4","bins":[{"t":1722780000000,"count":3},{"t":1722781800000,"count":0}],"prompts24h":3,"prompts7d":9,"totalConvs":4,"geminiPct":60,"geminiResetTs":1893456000000,"geminiFivePct":100,"geminiFiveResetTs":1893456000000,"claudeGptPct":null,"claudeGptResetTs":0}"#.utf8),
+            observedAt: date
+        )
+
+        XCTAssertEqual(snapshot.provider, .agy)
+        XCTAssertEqual(snapshot.heroText, "3")
+        XCTAssertEqual(snapshot.detailText, "prompts · Last 24h · Gemini 4")
+        XCTAssertEqual(snapshot.buckets.map(\.tokens), [3, 0])
+        XCTAssertEqual(snapshot.quotas.map(\.label), ["7D", "5H"])
+        XCTAssertEqual(snapshot.quotas.map(\.group), ["Gemini", "Gemini"])
+        XCTAssertEqual(snapshot.quotas.map(\.usedPercent), [40, 0])
+        XCTAssertTrue(snapshot.quotas[0].detail?.hasPrefix("60% left · resets ") == true)
+        XCTAssertEqual(snapshot.progress, 0.4, accuracy: 0.001)
+        XCTAssertEqual(AIProvider.agy.displayName, "Antigravity")
+    }
+
     func testDecodesClaudeEnterpriseSpendWithoutWindows() throws {
         let snapshot = try ProviderPayload.decode(
             provider: .claude,
