@@ -13,7 +13,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { buildUsageWindows, estimateRollingCost, splitDailyTotals, usageScanStart } = require('./claude-usage-windows');
+const { buildUsageWindows, estimateRollingCost, markStale, parseOAuthUsage, splitDailyTotals, usageScanStart } = require('./claude-usage-windows');
 
 // Resolve the .bin symlink and run it with our own node binary: desktop
 // launchers can use a minimal PATH where `#!/usr/bin/env node`
@@ -63,21 +63,67 @@ function readOAuthToken() {
     const t = (j.claudeAiOauth || j).accessToken;
     if (t) return t;
   } catch {}
-  try {
-    const out = execFileSync(
-      '/usr/bin/security',
-      ['find-generic-password', '-s', 'Claude Code-credentials', '-w'],
-      { encoding: 'utf8', timeout: 5000 }
-    );
-    const j = JSON.parse(out);
-    return (j.claudeAiOauth || j).accessToken || null;
-  } catch {}
+  // The CLI stores its live login under the OS username; an older entry with
+  // account "unknown" can linger and holds a dead token, so ask for ours first.
+  const base = ['find-generic-password', '-s', 'Claude Code-credentials'];
+  for (const acct of [[ '-a', os.userInfo().username ], []]) {
+    try {
+      const out = execFileSync('/usr/bin/security', [...base, ...acct, '-w'], {
+        encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      const t = (JSON.parse(out).claudeAiOauth || JSON.parse(out)).accessToken;
+      if (t) return t;
+    } catch {}
+  }
   return null;
 }
 
+function saveQuota(cacheFile, quota) {
+  fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+  fs.writeFileSync(cacheFile, JSON.stringify(quota));
+  appendQuotaHistory(quota);
+  return quota;
+}
+
+function cliQuota() {
+  const candidates = [
+    process.env.CLAUDE_PATH,
+    path.join(os.homedir(), '.local', 'bin', 'claude'),
+    '/opt/homebrew/bin/claude',
+    '/usr/local/bin/claude',
+  ].filter(Boolean);
+  const cli = candidates.find((candidate) => {
+    try { return fs.statSync(candidate).isFile(); } catch { return false; }
+  });
+  if (!cli) return null;
+  try {
+    const result = JSON.parse(execFileSync(cli, ['-p', '/usage', '--output-format', 'json'], {
+      encoding: 'utf8', timeout: 15000,
+    })).result;
+    const current = result.match(/Current session:\s*([\d.]+)% used\s*·\s*resets\s+(.+)/i);
+    const weekly = result.match(/Current week.*?:\s*([\d.]+)% used\s*·\s*resets\s+(.+)/i);
+    const parseReset = (text) => {
+      const match = text.match(/^([A-Za-z]{3,9})\s+(\d{1,2})\s+at\s+(\d{1,2}:\d{2})(am|pm)/i);
+      if (!match) return null;
+      const date = new Date(`${match[1]} ${match[2]}, ${new Date().getFullYear()} ${match[3]} ${match[4].toUpperCase()}`);
+      if (Number.isNaN(date.getTime())) return null;
+      if (date.getTime() < Date.now() - 12 * 60 * 60 * 1000) date.setFullYear(date.getFullYear() + 1);
+      return date.toISOString();
+    };
+    if (!current) return null;
+    return {
+      fiveHour: { pct: Number(current[1]), resetsAt: parseReset(current[2]) },
+      sevenDay: weekly ? { pct: Number(weekly[1]), resetsAt: parseReset(weekly[2]) } : null,
+      scoped: [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 // Fetches 5h/7d utilization + reset times. Cached 60s; the token is only
-// ever sent to api.anthropic.com and never written to disk. Returns null on
-// any failure so callers can fall back to local-log estimates.
+// ever sent to api.anthropic.com and never written to disk. When that token
+// cannot be read, falls back to Claude CLI's built-in /usage command.
 function fetchQuota() {
   const cacheFile = path.join(os.homedir(), '.cache', 'claude-touchbar', 'quota.json');
   try {
@@ -86,36 +132,29 @@ function fetchQuota() {
     }
   } catch {}
   const token = readOAuthToken();
-  if (!token) return null;
-  try {
-    const out = execFileSync(
-      '/usr/bin/curl',
-      [
-        '-s', '-m', '10',
-        'https://api.anthropic.com/api/oauth/usage',
-        '-H', `Authorization: Bearer ${token}`,
-        '-H', 'anthropic-beta: oauth-2025-04-20',
-      ],
-      { encoding: 'utf8', timeout: 15000 }
-    );
-    const j = JSON.parse(out);
-    if (!j.five_hour) throw new Error('unexpected response');
-    const quota = {
-      fiveHour: { pct: j.five_hour.utilization, resetsAt: j.five_hour.resets_at },
-      sevenDay: { pct: j.seven_day.utilization, resetsAt: j.seven_day.resets_at },
-      scoped: (j.limits || [])
-        .filter((l) => l.kind === 'weekly_scoped' && l.scope && l.scope.model)
-        .map((l) => ({ model: l.scope.model.display_name, pct: l.percent })),
-    };
-    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-    fs.writeFileSync(cacheFile, JSON.stringify(quota));
-    appendQuotaHistory(quota);
-    return quota;
-  } catch {
-    // Stale cache beats nothing if the network is down.
-    try { return JSON.parse(fs.readFileSync(cacheFile, 'utf8')); } catch {}
-    return null;
+  if (token) {
+    try {
+      const out = execFileSync(
+        '/usr/bin/curl',
+        [
+          '-s', '-m', '10',
+          'https://api.anthropic.com/api/oauth/usage',
+          '-H', `Authorization: Bearer ${token}`,
+          '-H', 'anthropic-beta: oauth-2025-04-20',
+        ],
+        { encoding: 'utf8', timeout: 15000 }
+      );
+      const quota = parseOAuthUsage(JSON.parse(out));
+      if (!quota) throw new Error('unexpected response');
+      return saveQuota(cacheFile, quota);
+    } catch {}
   }
+  const quota = cliQuota();
+  if (quota) return saveQuota(cacheFile, quota);
+  try {
+    return markStale(JSON.parse(fs.readFileSync(cacheFile, 'utf8')), Date.now() - fs.statSync(cacheFile).mtimeMs);
+  } catch {}
+  return null;
 }
 
 // Rolling quota history (percentages only) so the desktop widget can draw
@@ -127,7 +166,7 @@ const HISTORY_FILE = path.join(
 
 function appendQuotaHistory(quota) {
   try {
-    const sample = { t: Date.now(), five: quota.fiveHour.pct, seven: quota.sevenDay.pct };
+    const sample = { t: Date.now(), five: quota.fiveHour.pct, seven: quota.sevenDay && quota.sevenDay.pct };
     if (quota.scoped && quota.scoped.length) {
       sample.sc = {};
       for (const s of quota.scoped) sample.sc[s.model] = s.pct;

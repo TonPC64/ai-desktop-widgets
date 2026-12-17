@@ -246,12 +246,14 @@ public enum ProviderPayload {
         let fallbackDetail = payload.month?.tokens.map { "\(compact($0)) tokens · Last 24h usage" } ?? "No Last 24h usage data"
         let heroText = todayWindow?.heroText ?? "--"
         let detailText = todayWindow?.detailText ?? fallbackDetail
-        let quotas: [ProviderQuota] = [
-            sevenDayQuota.map { .init(label: "7D", usedPercent: $0) }
-        ].compactMap { $0 }
         let metrics: [ProviderMetric] = [
             sevenDayQuota.map { .init(label: "7D", value: "\(Int($0.rounded()))%") },
             payload.month?.tokens.map { .init(label: "Month", value: "\(compact($0)) tokens") }
+        ].compactMap { $0 }
+        let quotas: [ProviderQuota] = [
+            payload.quota?.fiveHour.map { .init(label: "5H", usedPercent: $0.pct, detail: quotaResetDetail($0.resetsAt)) },
+            payload.quota?.sevenDay.map { .init(label: "7D", usedPercent: $0.pct, detail: quotaResetDetail($0.resetsAt)) },
+            payload.quota?.spend.map { .init(label: "Credits", usedPercent: $0.pct, detail: "\(claudeDollars($0.used)) / \(claudeDollars($0.limit)) · \(spendResetDetail($0.resetsAt))") }
         ].compactMap { $0 }
         return .init(
             provider: .claude, observedAt: observedAt, title: "CLAUDE CODE",
@@ -262,6 +264,26 @@ public enum ProviderPayload {
             quotas: quotas,
             claudeWindows: claudeWindows
         )
+    }
+
+    private static func spendResetDetail(_ value: String?) -> String {
+        guard let value, let date = ISO8601DateFormatter().date(from: value) ?? {
+            let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f.date(from: value)
+        }() else { return "monthly" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d"
+        return "resets \(formatter.string(from: date))"
+    }
+
+    private static func quotaResetDetail(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let fractionalSecondsFormatter = ISO8601DateFormatter()
+        fractionalSecondsFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = fractionalSecondsFormatter.date(from: value) ?? ISO8601DateFormatter().date(from: value) else { return nil }
+        let minutes = max(0, Int((date.timeIntervalSinceNow / 60).rounded()))
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return "resets \(formatter.string(from: date)) · \(minutes / 60)h\(String(format: "%02d", minutes % 60)) left"
     }
 
     private static func claudeUsageWindow(period: ClaudeUsagePeriod, payload: ClaudeUsageWindowPayload, quota: ClaudeWindow?) -> ClaudeUsageWindow {
@@ -343,10 +365,19 @@ public enum ProviderPayload {
     private struct ClaudeQuota: Decodable {
         let fiveHour: ClaudeWindow?
         let sevenDay: ClaudeWindow?
+        let spend: ClaudeSpend?
+    }
+
+    private struct ClaudeSpend: Decodable {
+        let used: Double
+        let limit: Double
+        let pct: Double
+        let resetsAt: String?
     }
 
     private struct ClaudeWindow: Decodable {
         let pct: Double
+        let resetsAt: String?
     }
 
     private struct ClaudeUsageWindowsPayload: Decodable {

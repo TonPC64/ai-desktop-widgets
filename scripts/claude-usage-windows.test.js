@@ -8,6 +8,8 @@ const {
   buildUsageWindows,
   claudeTotals,
   estimateRollingCost,
+  markStale,
+  parseOAuthUsage,
   splitDailyTotals,
   usageScanStart,
 } = require('./claude-usage-windows');
@@ -224,4 +226,30 @@ test('native graph uses the same rolling 24-hour range for totals and bins', () 
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('parses Enterprise spend when 5h/7d windows are null', () => {
+  const q = parseOAuthUsage({
+    five_hour: null,
+    seven_day: null,
+    extra_usage: { is_enabled: true, monthly_limit: 10000, used_credits: 4250, utilization: 42.5, decimal_places: 2 },
+  }, new Date(2026, 11, 17));
+  assert.equal(q.fiveHour, null);
+  assert.equal(q.sevenDay, null);
+  assert.deepEqual({ ...q.spend, resetsAt: undefined }, { used: 42.5, limit: 100, pct: 42.5, resetsAt: undefined });
+  assert.equal(new Date(q.spend.resetsAt).getTime(), new Date(2027, 0, 1).getTime());
+});
+
+test('parses plan windows and rejects unusable responses', () => {
+  const q = parseOAuthUsage({ five_hour: { utilization: 25, resets_at: 'a' }, seven_day: { utilization: 40, resets_at: 'b' } });
+  assert.deepEqual([q.fiveHour.pct, q.sevenDay.pct, q.spend], [25, 40, null]);
+  assert.equal(parseOAuthUsage({ five_hour: null, extra_usage: { is_enabled: false } }), null);
+  assert.equal(parseOAuthUsage({ error: 'x' }), null);
+});
+
+test('flags cached quota as stale and drops it after 24h', () => {
+  const cached = { fiveHour: { pct: 3 } };
+  assert.equal(markStale(cached, 5 * hour, 1000 * hour).stale, true);
+  assert.equal(markStale(cached, 5 * hour, 1000 * hour).cachedAt, 995 * hour);
+  assert.equal(markStale(cached, 25 * hour), null);
 });

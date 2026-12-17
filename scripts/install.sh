@@ -72,7 +72,7 @@ mkdir -p "$RUNTIME/scripts" "$WIDGET_DIR"
 runtime_files=()
 for widget in "${selected[@]}"; do
   case "$widget" in
-    claude) runtime_files+=(widget-data.sh claude-status.sh status.js pet-hook.sh install-pet-hooks.js) ;;
+    claude) runtime_files+=(widget-data.sh claude-status.sh status.js claude-usage-windows.js pet-hook.sh install-pet-hooks.js) ;;
     copilot) runtime_files+=(copilot-data.sh) ;;
     codex) runtime_files+=(codex-data.sh codex-data.js) ;;
     agy) runtime_files+=(agy-data.sh) ;;
@@ -82,6 +82,18 @@ done
 for file in "${runtime_files[@]}"; do
   install -m 755 "$ROOT/scripts/$file" "$RUNTIME/scripts/$file"
 done
+
+if [[ " ${selected[*]} " == *" copilot "* ]]; then
+  copilot_config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/ai-desktop-widgets"
+  copilot_config="$copilot_config_dir/copilot.env"
+  mkdir -p "$copilot_config_dir"
+  if [ ! -f "$copilot_config" ]; then
+    cat > "$copilot_config" <<'EOF'
+# Override the Copilot monthly AIU budget for both Übersicht and AI Widgets.
+COPILOT_MONTHLY_AIU_LIMIT=35000
+EOF
+  fi
+fi
 
 if [[ " ${selected[*]} " == *" claude "* ]]; then
   cp "$ROOT/package.json" "$ROOT/package-lock.json" "$RUNTIME/"

@@ -278,6 +278,8 @@ const hhmm = (t) => {
 export const render = ({ output, chartOpen }, dispatch) => {
   let d = null;
   try { d = JSON.parse(output); } catch (e) {}
+  // Cached quota the collector could not refresh is not live data: hide it.
+  if (d && d.quota && d.quota.stale) d.quota = null;
   if (!d || !d.bins) {
     return (
       <div style={{ fontSize: 12, color: INK_MUTED }}>
@@ -403,7 +405,7 @@ export const render = ({ output, chartOpen }, dispatch) => {
               </div>
             )}
           </div>
-          {d.block && (
+          {resetLabel && (
             <div style={{ marginTop: 6 }}>
               <div style={{ height: 4, borderRadius: 2, background: TRACK }}>
                 <div
@@ -671,7 +673,7 @@ export const render = ({ output, chartOpen }, dispatch) => {
       </div>
 
       {/* footer: 7-day + this-month window */}
-      {(d.week || d.month) && (
+      {(d.week || d.month || (d.quota && d.quota.spend)) && (
         <div
           style={{
             marginTop: 10,
@@ -681,6 +683,16 @@ export const render = ({ output, chartOpen }, dispatch) => {
             color: INK_SECONDARY,
           }}
         >
+          {d.quota && d.quota.spend && (
+            <div style={{ marginBottom: 2 }}>
+              Credits&nbsp;&nbsp;{Math.round(d.quota.spend.pct)}% used ·{" "}
+              {fmtCost(d.quota.spend.used)} / {fmtCost(d.quota.spend.limit)} · resets{" "}
+              {new Date(d.quota.spend.resetsAt).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+              })}
+            </div>
+          )}
           {d.week && (
             <div>
               7D&nbsp;&nbsp;

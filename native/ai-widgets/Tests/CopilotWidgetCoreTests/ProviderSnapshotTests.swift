@@ -33,7 +33,7 @@ final class ProviderSnapshotTests: XCTestCase {
     func testDecodesClaudePayload() throws {
         let snapshot = try ProviderPayload.decode(
             provider: .claude,
-            data: Data(#"{"bins":[{"t":1722780000000,"models":{"sonnet":240}}],"quota":{"fiveHour":{"pct":25},"sevenDay":{"pct":40}},"month":{"tokens":1000000,"cost":2.5},"usageWindows":{"today":{"start":1722762000000,"end":1722780000000,"bucketMs":600000,"cost":1.16,"tokens":3400000,"bins":[{"t":1722762000000,"models":{"sonnet":3400000}}]},"sevenDay":{"start":1722175200000,"end":1722780000000,"bucketMs":14400000,"cost":126,"tokens":99000000,"bins":[{"t":1722175200000,"models":{"opus":99000000}}]}}}"#.utf8),
+            data: Data(#"{"bins":[{"t":1722780000000,"models":{"sonnet":240}}],"quota":{"fiveHour":{"pct":25,"resetsAt":"2024-08-04T12:00:00.000Z"},"sevenDay":{"pct":40,"resetsAt":"2024-08-10T12:00:00.000Z"}},"month":{"tokens":1000000,"cost":2.5},"usageWindows":{"today":{"start":1722762000000,"end":1722780000000,"bucketMs":600000,"cost":1.16,"tokens":3400000,"bins":[{"t":1722762000000,"models":{"sonnet":3400000}}]},"sevenDay":{"start":1722175200000,"end":1722780000000,"bucketMs":14400000,"cost":126,"tokens":99000000,"bins":[{"t":1722175200000,"models":{"opus":99000000}}]}}}"#.utf8),
             observedAt: date
         )
 
@@ -41,10 +41,23 @@ final class ProviderSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.heroText, "$1.16")
         XCTAssertEqual(snapshot.detailText, "3.4M tokens · Last 24h usage")
         XCTAssertEqual(snapshot.buckets.first?.model, "sonnet")
-        XCTAssertEqual(snapshot.quotas.map(\.label), ["7D"])
+        XCTAssertEqual(snapshot.quotas.map(\.label), ["5H", "7D"])
+        XCTAssertTrue(snapshot.quotas[0].detail?.hasPrefix("resets ") == true)
         XCTAssertEqual(snapshot.metrics.first?.value, "40%")
         XCTAssertEqual(snapshot.claudeWindow(for: .today)?.heroText, "$1.16")
         XCTAssertEqual(snapshot.claudeWindow(for: .sevenDay)?.heroText, "40%")
+    }
+
+    func testDecodesClaudeEnterpriseSpendWithoutWindows() throws {
+        let snapshot = try ProviderPayload.decode(
+            provider: .claude,
+            data: Data(#"{"bins":[],"quota":{"fiveHour":null,"sevenDay":null,"spend":{"used":42.5,"limit":100,"pct":42.5,"resetsAt":"2026-12-31T17:00:00.000Z"}}}"#.utf8),
+            observedAt: date
+        )
+
+        XCTAssertEqual(snapshot.quotas.map(\.label), ["Credits"])
+        XCTAssertEqual(snapshot.quotas[0].usedPercent, 42.5)
+        XCTAssertTrue(snapshot.quotas[0].detail?.hasPrefix("$42.50 / $100 · resets ") == true)
     }
 
     func testDecodesClaudeUsageWindowsWithoutOAuthQuota() throws {
