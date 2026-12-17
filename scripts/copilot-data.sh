@@ -24,12 +24,18 @@ set -u
 DB="$HOME/.copilot/session-store.db"
 CACHE_DIR="$HOME/.cache/copilot-touchbar"
 CACHE="$CACHE_DIR/data.json"
+CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/ai-desktop-widgets/copilot.env"
 TTL=60
 LIMIT_CACHE="$CACHE_DIR/limit-aiu.json"
 LIMIT_TTL=3600
-# Copilot Business screenshot shows a 126,000 monthly credit limit.
+# Copilot Business monthly plan includes 35,000 AI credits ($350).
 # Env var still wins so you can override any time.
-DEFAULT_BUSINESS_LIMIT_AIU=126000
+DEFAULT_BUSINESS_LIMIT_AIU=35000
+
+if [ -r "$CONFIG_FILE" ]; then
+  # shellcheck disable=SC1090
+  . "$CONFIG_FILE"
+fi
 
 # Fetches the org's multi-user Copilot budget via GitHub's REST API and
 # converts it to AI credits. Prints nothing and returns non-zero on any

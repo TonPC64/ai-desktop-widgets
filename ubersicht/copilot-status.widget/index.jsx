@@ -149,7 +149,7 @@ const fmtTok = (n) =>
   : n >= 1e3 ? (n / 1e3).toFixed(1) + "K"
   : String(n || 0);
 
-// 1 AIU = $0.01 (126K AIU limit = $1,260 plan)
+// 1 AIU = $0.01 (35K AIU limit = $350 plan)
 const AIU_RATE = 0.01;
 const fmtAiu = (n) =>
   !n ? "0"
